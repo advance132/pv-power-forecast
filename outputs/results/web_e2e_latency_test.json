@@ -1,0 +1,88 @@
+{
+  "test_name": "web_e2e_latency_test",
+  "timestamp": "2026-10-27T09:16:44.371734",
+  "test_date": "2026-10-27",
+  "environment": {
+    "host": "127.0.0.1",
+    "port": 5011,
+    "weights_retrained": "MDPI 新权重 (Colab 重训, colab_mdpi_20261026)",
+    "models": {
+      "ultra_short": "station1_CNN-BiLSTM_ultra_short.pt",
+      "short_term": "station1_CNN-BiLSTM_short_term.pt"
+    },
+    "endpoints": {
+      "/api/predict": "超短期 horizon=4 (input 96x6)",
+      "/api/predict_short": "短期 horizon=16 (同 96x6 窗口, 内部取前 5 列)"
+    },
+    "input": "[96, 6] MDPI 6 特征, scaler 标准化",
+    "output": "物理功率 (反标准化)",
+    "sla_limit_ms": 2000
+  },
+  "latency": {
+    "e2e_p50_ms": 59.87,
+    "e2e_p90_ms": 72.25,
+    "e2e_p99_ms": 118.7,
+    "e2e_min_ms": 51.9,
+    "e2e_max_ms": 118.7,
+    "e2e_mean_ms": 62.03,
+    "server_p50_ms": 47.33,
+    "server_p90_ms": 59.57,
+    "server_p99_ms": 65.51,
+    "server_min_ms": 38.84,
+    "server_max_ms": 65.51,
+    "server_mean_ms": 48.38,
+    "sla_limit_ms": 2000,
+    "sla_pass": true,
+    "n_requests": 50,
+    "cold_start_e2e_ms": 251.39,
+    "model_loaded_ms": 81.49,
+    "features_latency_ms": 104.69
+  },
+  "cold_start": {
+    "/api/predict": {
+      "cold_start_e2e_ms": 251.39,
+      "cold_server_ms": 231.2,
+      "model_loaded_ms": 81.49,
+      "horizon": 4,
+      "model": "station1_CNN-BiLSTM_ultra_short"
+    },
+    "/api/predict_short": {
+      "cold_start_e2e_ms": 126.56,
+      "cold_server_ms": 115.48,
+      "model_loaded_ms": 26.73,
+      "horizon": 16,
+      "model": "station1_CNN-BiLSTM_short_term"
+    }
+  },
+  "short_term": {
+    "endpoint": "/api/predict_short",
+    "n_requests": 30,
+    "e2e_p50_ms": 115.46,
+    "e2e_p90_ms": 137.34,
+    "e2e_p99_ms": 219.31,
+    "e2e_min_ms": 96.05,
+    "e2e_max_ms": 219.31,
+    "e2e_mean_ms": 120.05,
+    "server_p50_ms": 103.52,
+    "server_p90_ms": 118.65,
+    "server_p99_ms": 144.67,
+    "server_min_ms": 84.65,
+    "server_max_ms": 144.67,
+    "server_mean_ms": 104.97,
+    "sla_limit_ms": 2000,
+    "sla_pass": true
+  },
+  "overall_sla_pass": true,
+  "verification": {
+    "ultra_short_prediction_range_MW": [
+      508.2883,
+      508.2883
+    ],
+    "short_term_prediction_first_step_range_MW": [
+      470.5906,
+      470.5906
+    ],
+    "inverse_transform_note": "预测值已由训练 scaler 反标准化为物理功率",
+    "both_endpoints_same_window": "同一 96x6 真实窗口; short 端点自动切片为 96x5"
+  }
+}

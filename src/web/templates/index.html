@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>光伏发电决策系统 — CNN-BiLSTM</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='6' fill='%23F5A623'/%3E%3Cg stroke='%232D6CDF' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M16 2v5M16 25v5M2 16h5M25 16h5M6.3 6.3l3.5 3.5M22.2 22.2l3.5 3.5M25.7 6.3l-3.5 3.5M9.8 22.2l-3.5 3.5'/%3E%3C/g%3E%3C/svg%3E">
+    
+    <!-- 本地静态资源 (原 jsdelivr CDN): 断网/校园网关屏蔽时页面与图表仍可用 -->
+    <link href="/static/vendor/bootstrap.min.css" rel="stylesheet">
+    <script src="/static/vendor/chart.umd.min.js?v=4.4.0"></script>
+    
+    <style>
+        :root {
+            --pv-blue-900: #0b1f3a;
+            --pv-blue-700: #123a6d;
+            --pv-blue-500: #2d6cdf;
+            --pv-blue-400: #4f8bef;
+            --pv-blue-100: #e8f0fe;
+            --pv-blue-50: #f4f8ff;
+            --pv-amber: #f5a623;
+            --pv-teal: #10b981;
+            --pv-red: #ef4444;
+            --pv-text: #1f2d3d;
+            --pv-text-sub: #5c6b7a;
+            --pv-bg: #eef3f9;
+            --pv-card-shadow: 0 2px 10px rgba(18, 58, 109, 0.07), 0 1px 2px rgba(18, 58, 109, 0.05);
+        }
+        body {
+            background: var(--pv-bg);
+            font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            color: var(--pv-text);
+            -webkit-font-smoothing: antialiased;
+        }
+        /* ===== 顶部导航 ===== */
+        .pv-nav {
+            background: linear-gradient(120deg, var(--pv-blue-900) 0%, var(--pv-blue-700) 55%, #1b4f9e 100%);
+            box-shadow: 0 2px 12px rgba(11, 31, 58, 0.35);
+            padding: 0.7rem 1.25rem;
+        }
+        .pv-nav .navbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            color: #fff;
+        }
+        .pv-nav .navbar-brand svg { flex-shrink: 0; }
+        .pv-nav .nav-badge {
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #dbeafe;
+            font-size: 0.78rem;
+            font-weight: 500;
+            padding: 0.35em 0.9em;
+            border-radius: 999px;
+            letter-spacing: 0.03em;
+        }
+        /* ===== 卡片 ===== */
+        .card {
+            border: 1px solid rgba(18, 58, 109, 0.08);
+            border-radius: 14px;
+            box-shadow: var(--pv-card-shadow);
+            overflow: hidden;
+        }
+        .card-header { border-bottom: 1px solid rgba(18, 58, 109, 0.08); }
+        .pv-card-h {
+            background: linear-gradient(135deg, var(--pv-blue-700), var(--pv-blue-500));
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.8rem 1.25rem;
+            font-weight: 600;
+        }
+        .pv-card-h .card-title-text { font-size: 1rem; margin: 0; }
+        .pv-card-h svg { flex-shrink: 0; }
+        .pv-card-h-light {
+            background: var(--pv-blue-50);
+            color: var(--pv-blue-700);
+            border-bottom: 1px solid rgba(18, 58, 109, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.7rem 1.25rem;
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+        .pv-card-h-light svg { flex-shrink: 0; color: var(--pv-blue-500); }
+        .card-body { padding: 1.25rem 1.25rem; }
+        /* ===== 控制面板按钮 ===== */
+        .pv-btn {
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            padding: 0.55rem 1.1rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+        }
+        .pv-btn:active { transform: translateY(1px); }
+        .pv-btn-primary { background: var(--pv-blue-500); color: #fff; box-shadow: 0 2px 6px rgba(45, 108, 223, 0.35); }
+        .pv-btn-primary:hover { background: var(--pv-blue-400); filter: brightness(1.04); }
+        .pv-btn-accent { background: linear-gradient(135deg, var(--pv-amber), #f7b84b); color: #33200a; box-shadow: 0 2px 6px rgba(245, 166, 35, 0.4); }
+        .pv-btn-accent:hover { filter: brightness(1.04); }
+        .pv-btn-ghost { background: #fff; color: var(--pv-blue-700); border: 1px solid rgba(18, 58, 109, 0.22); }
+        .pv-btn-ghost:hover { background: var(--pv-blue-50); }
+        .pv-btn:disabled { opacity: 0.65; }
+        /* ===== 表单 ===== */
+        .form-select, .form-control {
+            border-radius: 8px;
+            border-color: rgba(18, 58, 109, 0.22);
+            font-size: 0.95rem;
+        }
+        .form-select:focus, .form-control:focus {
+            border-color: var(--pv-blue-500);
+            box-shadow: 0 0 0 0.2rem rgba(45, 108, 223, 0.15);
+        }
+        .form-label { font-weight: 600; color: var(--pv-text-sub); font-size: 0.9rem; }
+        /* ===== 指标面板 ===== */
+        .metric-item { margin-bottom: 1rem; }
+        .metric-item:last-child { margin-bottom: 0; }
+        .metric-label { font-size: 0.82rem; color: var(--pv-text-sub); font-weight: 600; letter-spacing: 0.02em; margin-bottom: 0.3rem; }
+        .metric-value { font-size: 1.25rem; font-weight: 700; color: var(--pv-blue-700); }
+        .pv-badge {
+            border-radius: 999px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            padding: 0.4em 1em;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .pv-badge-ok { background: #dcfce7; color: #15803d; }
+        .pv-badge-warn { background: #fef3c7; color: #b45309; }
+        .pv-badge-muted { background: #e5eaf1; color: #4b5c6f; }
+        .pv-badge-blue { background: var(--pv-blue-100); color: var(--pv-blue-700); }
+        .pv-badge-sunny { background: #fef3c7; color: #92600a; }
+        .pv-badge-cloudy { background: #dbeafe; color: #1d4ed8; }
+        .pv-badge-rainy { background: #e0f2fe; color: #0e7490; }
+        /* ===== 图表 ===== */
+        .chart-container { position: relative; height: 320px; }
+        /* ===== 告警面板 ===== */
+        .alerts-scroll { max-height: 320px; overflow-y: auto; }
+        .alerts-scroll::-webkit-scrollbar { width: 6px; }
+        .alerts-scroll::-webkit-scrollbar-thumb { background: rgba(18, 58, 109, 0.2); border-radius: 3px; }
+        .alerts-scroll::-webkit-scrollbar-track { background: transparent; }
+        .pv-alert-item {
+            display: block;
+            border-radius: 10px;
+            padding: 0.55rem 0.85rem;
+            margin-bottom: 0.5rem;
+            font-size: 0.85rem;
+            line-height: 1.55;
+            border: 1px solid;
+        }
+        .pv-alert-head { display: flex; align-items: baseline; gap: 0.35rem; }
+        .pv-alert-msg { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+        .pv-alert-meta {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 0.55rem;
+            margin-top: 0.2rem;
+            font-size: 0.75rem;
+        }
+        .pv-alert-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+        .pv-alert-warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+        .pv-alert-info { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+        .pv-alert-success { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+        .pv-alert-empty { color: var(--pv-text-sub); text-align: center; padding: 1.5rem 0; font-size: 0.9rem; }
+        .pv-alert-time { font-variant-numeric: tabular-nums; opacity: 0.85; }
+        .pv-alert-sev { font-weight: 700; }
+        /* ===== 表格 ===== */
+        .table { font-size: 0.9rem; margin-bottom: 0; }
+        .table thead th {
+            background: var(--pv-blue-700);
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.85rem;
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+        }
+        .table thead th:first-child { border-top-left-radius: 8px; }
+        .table thead th:last-child { border-top-right-radius: 8px; }
+        .table-striped > tbody > tr:nth-of-type(odd) { background: var(--pv-blue-50); }
+        .table tbody td { vertical-align: middle; }
+        .table tbody tr:hover td { background: rgba(45, 108, 223, 0.06); }
+        .badge-pill-xs { font-size: 0.75rem; padding: 0.3em 0.7em; border-radius: 999px; white-space: nowrap; display: inline-block; }
+        /* ===== 加载指示 ===== */
+        .loading-spinner {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 2.5px solid rgba(255, 255, 255, 0.35);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .pv-loading-hint { color: var(--pv-text-sub); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 0.5rem; }
+        /* ===== 页脚区 ===== */
+        .pv-footer { color: var(--pv-text-sub); font-size: 0.8rem; text-align: center; padding: 1.25rem 0 0.5rem; }
+        /* 响应式间距 */
+        @media (max-width: 768px) {
+            .pv-nav { padding: 0.5rem 0.75rem; }
+            .chart-container { height: 260px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation Bar -->
+    <nav class="navbar pv-nav">
+        <div class="container-fluid">
+            <span class="navbar-brand">
+                <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                    <circle cx="16" cy="16" r="6" fill="#F5A623"/>
+                    <g stroke="#8FB8F5" stroke-width="2.4" stroke-linecap="round">
+                        <path d="M16 2v5M16 25v5M2 16h5M25 16h5M6.3 6.3l3.5 3.5M22.2 22.2l3.5 3.5M25.7 6.3l-3.5 3.5M9.8 22.2l-3.5 3.5"/>
+                    </g>
+                </svg>
+                光伏发电决策系统
+            </span>
+            <span class="nav-badge">CNN-BiLSTM · 6 特征 · Station 1 · 2022-08~2024-08</span>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <!-- Header Section -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header pv-card-h">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18 12h3M16.3 7.7l2.1-2.1"/>
+                            <circle cx="12" cy="12" r="4.5"/>
+                            <path d="M9 16.5c.9.3 1.9.5 3 .5s2.1-.2 3-.5"/>
+                        </svg>
+                        <h5 class="card-title-text mb-0">基于 CNN-BiLSTM 的光伏发电监测与预警平台</h5>
+                    </div>
+                    <div class="card-body" style="padding: 0.9rem 1.25rem;">
+                        <p class="mb-0" style="color: var(--pv-text-sub); font-size: 0.92rem;">数据接入 · 特征工程 · 预测推理 · 规则引擎 — 超短期/短期功率预测与设备异常预警决策</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Control Panel & Metrics -->
+        <div class="row mb-4">
+            <!-- Left: Control Panel -->
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header pv-card-h">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 6h16M4 12h16M4 18h16"/><path d="M9 4v4M15 10v4M7 16v4"/>
+                        </svg>
+                        <span>控制面板</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="stationSelect" class="form-label">选择场站</label>
+                            <select id="stationSelect" class="form-select">
+                                <option value="1">Station 1（MDPI Çanakkale 1MW）</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="demoDate" class="form-label">演示日期（2022-08 ~ 2024-08，留空 = 最新数据）</label>
+                            <input type="date" id="demoDate" class="form-control" min="2022-08-01" max="2024-08-03">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">天气场景演示（Station 1 代表日）</label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="pv-btn pv-btn-ghost" onclick="demoWeather('sunny')">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#92600a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+                                    晴 2024-07-10
+                                </button>
+                                <button type="button" class="pv-btn pv-btn-ghost" onclick="demoWeather('cloudy')">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linecap="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2.3A3.5 3.5 0 0 0 7 19h10.5z"/></svg>
+                                    多云 2024-05-23
+                                </button>
+                                <button type="button" class="pv-btn pv-btn-ghost" onclick="demoWeather('rainy')">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="2.2" stroke-linecap="round"><path d="M17.5 15a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.3 2.3A3.5 3.5 0 0 0 7 15h10.5z"/><path d="M8 18l-1.5 2M13 18l-1.5 2M18 18l-1.5 2"/></svg>
+                                    阴雨 2024-05-13
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex flex-wrap gap-2">
+                            <button onclick="loadData()" class="pv-btn pv-btn-ghost">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+                                加载数据
+                            </button>
+                            <button onclick="predictNow()" class="pv-btn pv-btn-accent" id="predictBtn">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>
+                                执行预测
+                            </button>
+                            <button onclick="refreshStatus()" class="pv-btn pv-btn-ghost">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.4-6.4"/><path d="M21 3v6h-6"/><path d="M21 12a9 9 0 0 1-15.4 6.4"/><path d="M3 21v-6h6"/></svg>
+                                刷新状态
+                            </button>
+                        </div>
+                        
+                        <div id="loadingIndicator" style="display:none; margin-top:12px;">
+                            <span class="pv-loading-hint">
+                                <span class="loading-spinner" style="border-top-color: var(--pv-blue-500); border-color: rgba(45,108,223,.3);"></span>
+                                正在处理...
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Right: System Metrics -->
+            <div class="col-md-6">
+                <div class="card" style="height: 100%;">
+                    <div class="card-header pv-card-h">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 17l4-6 4 4 5-8 5 6"/><path d="M3 21h18"/>
+                        </svg>
+                        <span>运行指标</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="metric-item">
+                            <div class="metric-label">当前场站</div>
+                            <div class="metric-value" id="currentStation">Station 1</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">天气场景</div>
+                            <span id="weatherBadge" class="pv-badge pv-badge-muted">加载中</span>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">预测结果（超短期首步功率）</div>
+                            <span id="predictionResult" class="pv-badge pv-badge-muted">未预测</span>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-label">短期预测（4 小时，16 步×15min）</div>
+                            <span id="shortPredictionResult" class="pv-badge pv-badge-muted">未预测</span>
+                        </div>
+                        <div class="metric-item mb-0">
+                            <div class="metric-label">系统响应时间</div>
+                            <span id="respTime" class="pv-badge pv-badge-blue">—</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="row mb-4">
+            <div class="col-md-8">
+                <div class="card">
+                    <div class="card-header pv-card-h">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 3v18h18"/><path d="M7 15l3-4 3 3 4-6 3 3"/>
+                        </svg>
+                        <span>历史功率与预测曲线</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="powerChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header pv-card-h" style="background: linear-gradient(135deg, #b45309, var(--pv-amber));">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+                        </svg>
+                        <span>规则告警</span>
+                    </div>
+                    <div class="card-body alerts-scroll" id="alertsPanel">
+                        <div class="pv-alert-empty">暂无告警信息</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Feature Pipeline Status -->
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header pv-card-h-light">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="5" width="6" height="6" rx="1"/><rect x="15" y="5" width="6" height="6" rx="1"/>
+                            <rect x="3" y="17" width="6" height="6" rx="1"/><path d="M9 8h6M9 20h6"/>
+                        </svg>
+                        <h6 class="mb-0">特征管道</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">滑动窗口大小：</small>
+                            <span id="windowSize" style="font-weight:600; color: var(--pv-blue-700);">—</span>
+                        </div>
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">特征维度：</small>
+                            <span id="featureDim" style="font-weight:600; color: var(--pv-blue-700);">—</span>
+                        </div>
+                        <div>
+                            <small style="color: var(--pv-text-sub);">天气分类：</small>
+                            <span id="weatherClassify" style="font-weight:600; color: var(--pv-blue-700);">—</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header pv-card-h-light">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>
+                        </svg>
+                        <h6 class="mb-0">数据库状态</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">连接状态：</small>
+                            <span id="dbStatus" class="pv-badge pv-badge-ok">已连接</span>
+                        </div>
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">最近查询记录：</small>
+                            <span id="lastQueryCount" style="font-weight:600; color: var(--pv-blue-700);">—</span>
+                        </div>
+                        <div>
+                            <small style="color: var(--pv-text-sub);">模型状态：</small>
+                            <span id="modelStatus" class="pv-badge pv-badge-muted">未加载</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header pv-card-h-light">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 10h8M8 14h5"/><path d="M12 6.5v1"/>
+                        </svg>
+                        <h6 class="mb-0">规则引擎</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">偏差阈值：</small>
+                            <span id="deviationThreshold" style="font-weight:600; color: var(--pv-blue-700);">15%</span>
+                        </div>
+                        <div class="mb-2">
+                            <small style="color: var(--pv-text-sub);">储能 SOC 范围：</small>
+                            <span id="socRange" style="font-weight:600; color: var(--pv-blue-700);">[20%, 80%]</span>
+                        </div>
+                        <div>
+                            <small style="color: var(--pv-text-sub);">故障置信度：</small>
+                            <span id="faultConfidence" style="font-weight:600; color: var(--pv-blue-700);">95%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Prediction History Table -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header pv-card-h">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 6h16M4 10h16M4 14h10"/><path d="M14 18l2 2 4-5"/>
+                        </svg>
+                        <span>预测历史记录</span>
+                    </div>
+                    <div class="card-body">
+                        <table class="table table-striped table-sm">
+                            <thead>
+                                <tr>
+                                    <th style="width:5%">#</th>
+                                    <th style="width:25%">时间</th>
+                                    <th style="width:18%">预测功率</th>
+                                    <th style="width:18%">实际功率</th>
+                                    <th style="width:18%">辐照度</th>
+                                    <th style="width:16%">状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="predictionTableBody">
+                                <tr><td colspan="6" class="text-center" style="color: var(--pv-text-sub);">暂无预测记录</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="pv-footer">
+        光伏发电决策系统 · CNN-BiLSTM 超短期功率预测 · 毕业设计
+    </div>
+
+    <!-- JavaScript Implementation -->
+    <script>
+        // 同源相对路径: 换机/换端口/手机访问均可用, 不再依赖 127.0.0.1:5000 硬编码
+        const API_BASE = '';
+        
+        let powerChart = null;
+        let chartData = [];
+
+        // Initialize on page load
+        window.addEventListener('load', () => {
+            loadData();
+            refreshStatus();
+            loadAlerts();
+            loadRules();
+            setupEventListeners();
+        });
+
+        function setupEventListeners() {
+            document.getElementById('stationSelect').addEventListener('change', (e) => {
+                loadData();
+            });
+        }
+
+        function demoWeather(kind) {
+            // 快捷演示: 切到 Station 1 的代表日并加载对应天气场景 (2022-08 ~ 2024-08 范围)
+            // 日期与 CV 天气分类器实测输出对齐: 2024-07-10=Sunny, 2024-05-23=Cloudy, 2024-05-13=Rainy
+            const map = { sunny: '2024-07-10', cloudy: '2024-05-23', rainy: '2024-05-13' };
+            document.getElementById('stationSelect').value = '1';
+            document.getElementById('demoDate').value = map[kind] || '';
+            loadData();
+        }
+
+        function demoTimeParam() {
+            const v = document.getElementById('demoDate').value;
+            return v ? `&time=${encodeURIComponent(v)}` : '';
+        }
+
+        async function loadData() {
+            showLoading(true);
+            
+            try {
+                const stationId = document.getElementById('stationSelect').value;
+                
+                // Load features from stage 3.3 (可指定演示日期)
+                const resp = await fetch(`${API_BASE}/api/features/get/${stationId}?${demoTimeParam()}`);
+                const data = await resp.json();
+                
+                if (!data.success) {
+                    console.error('Feature load failed:', data.error);
+                    addAlert('feature_load_error', '数据加载失败：' + data.error, 'danger');
+                    return;
+                }
+                
+                updateUI(stationId, data.metadata, data.X);
+                addAlert('feature_loaded', `已加载 ${data.metadata.synced_samples} 条记录`, 'success');
+                
+                // 曲线使用预测窗口对应的原始序列 (与预测输入对齐)
+                updateChartsFromWindow(data.metadata);
+                
+            } catch (err) {
+                console.error('Load error:', err);
+                addAlert('load_error', '数据加载失败：' + err.message, 'danger');
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function updateChartsFromWindow(metadata) {
+            // 使用与预测输入对齐的原始窗口序列 (raw_irradiance: W/m², raw_power: kW)
+            const irr = metadata.raw_irradiance || [];
+            const power = metadata.raw_power || [];
+            if (irr.length === 0) return;
+            
+            const labels = irr.map((_, i) => `T-${irr.length - 1 - i}`);
+            
+            chartData = {
+                labels: labels,
+                datasets: [
+                    {
+                        label: '辐照度 (W/m²)',
+                        data: irr,
+                        borderColor: '#F5A623',
+                        backgroundColor: 'rgba(245, 166, 35, 0.16)',
+                        tension: 0.3,
+                        fill: true,
+                        borderWidth: 1.6,
+                        pointRadius: 0,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: '历史功率 (kW)',
+                        data: power,
+                        borderColor: '#2D6CDF',
+                        backgroundColor: 'rgba(45, 108, 223, 0.12)',
+                        tension: 0.3,
+                        fill: false,
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        yAxisID: 'y1'
+                    }
+                ]
+            };
+            
+            if (powerChart) {
+                powerChart.data = chartData;
+                powerChart.update();
+            } else {
+                const ctx = document.getElementById('powerChart').getContext('2d');
+                powerChart = new Chart(ctx, {
+                    type: 'line',
+                    data: chartData,
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        scales: {
+                            x: {
+                                grid: { color: 'rgba(18, 58, 109, 0.06)' },
+                                ticks: { maxTicksLimit: 8, color: '#5c6b7a', font: { size: 11 } }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                title: { display: true, text: '辐照度 (W/m²)', color: '#5c6b7a', font: { size: 11 } },
+                                grid: { color: 'rgba(18, 58, 109, 0.07)' },
+                                ticks: { color: '#5c6b7a', font: { size: 11 } }
+                            },
+                            y1: {
+                                type: 'linear',
+                                display: true,
+                                position: 'right',
+                                title: { display: true, text: '功率 (kW)', color: '#5c6b7a', font: { size: 11 } },
+                                grid: { drawOnChartArea: false },
+                                ticks: { color: '#5c6b7a', font: { size: 11 } }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'top',
+                                labels: { boxWidth: 14, boxHeight: 3, usePointStyle: true, color: '#1f2d3d', font: { size: 12 } }
+                            },
+                            tooltip: { backgroundColor: '#0b1f3a', padding: 10, cornerRadius: 8 }
+                        }
+                    }
+                });
+            }
+        }
+
+        function updateUI(stationId, metadata, X) {
+            document.getElementById('currentStation').textContent = `Station ${stationId}`;
+            document.getElementById('weatherBadge').textContent = metadata.weather_scenario;
+            
+            // Update weather badge color
+            const ws = metadata.weather_scenario.toLowerCase();
+            if (ws.includes('sunny')) 
+                document.getElementById('weatherBadge').className = 'pv-badge pv-badge-sunny';
+            else if (ws.includes('cloudy')) 
+                document.getElementById('weatherBadge').className = 'pv-badge pv-badge-cloudy';
+            else 
+                document.getElementById('weatherBadge').className = 'pv-badge pv-badge-rainy';
+            
+            // Update feature pipeline info
+            document.getElementById('windowSize').textContent = `${metadata.window_length} 采样点`;
+            document.getElementById('featureDim').textContent = `[${metadata.feature_count}]`;
+            document.getElementById('weatherClassify').textContent = metadata.weather_scenario;
+            
+            // 图表由 loadData() 通过 /api/data/recent 的原始记录更新
+        }
+
+        function overlayPrediction(pred, opts) {
+            // 在历史曲线末端叠加预测功率序列 (物理量纲, kW)
+            // opts: {label, color, dash} — 支持超短期(红)与短期4h(绿)两条叠加曲线并存
+            if (!powerChart || !pred || pred.length === 0) return;
+            opts = opts || {};
+            const label = opts.label || '预测功率 (超短期)';
+            const color = opts.color || '#EF4444';
+            const dash = opts.dash || [5, 5];
+            const existing = (powerChart.data.datasets || []).findIndex(ds => ds.label === label);
+            if (existing >= 0) {
+                powerChart.data.datasets[existing].data = pred;
+            } else {
+                const bgMap = { '#EF4444': 'rgba(239, 68, 68, 0.15)', '#10B981': 'rgba(16, 185, 129, 0.15)' };
+                powerChart.data.datasets.push({
+                    label: label,
+                    data: pred,
+                    borderColor: color,
+                    backgroundColor: bgMap[color] || 'rgba(120, 120, 120, 0.15)',
+                    borderDash: dash,
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointBackgroundColor: color,
+                    tension: 0.3,
+                    yAxisID: 'y1'
+                });
+            }
+            powerChart.update();
+        }
+
+        async function predictNow() {
+            const stationId = document.getElementById('stationSelect').value;
+            const btn = document.getElementById('predictBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="loading-spinner"></span> 预测中...';
+            
+            const tStart = performance.now();
+            
+            try {
+                // Get latest features first (可指定演示日期)
+                const featResp = await fetch(`${API_BASE}/api/features/get/${stationId}?${demoTimeParam()}`);
+                const featData = await featResp.json();
+                
+                if (!featData.success || !featData.X) {
+                    alert('请先加载数据');
+                    resetBtn();
+                    return;
+                }
+                
+                // Send to prediction endpoint
+                const resp = await fetch(`${API_BASE}/api/predict`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        station_id: parseInt(stationId),
+                        features: featData.X,
+                        metadata: featData.metadata
+                    })
+                });
+                
+                const data = await resp.json();
+                const elapsed = (performance.now() - tStart).toFixed(1);
+                
+                if (data.success) {
+                    // 显示预测功率 (物理量纲, kW; 1MW 装机 -> 0~1100 kW 量级)
+                    const predVals = data.prediction || [];
+                    const first = predVals.length > 0 ? parseFloat(predVals[0]).toFixed(1) : '—';
+                    const mean = predVals.length > 0
+                        ? (predVals.reduce((a, b) => a + parseFloat(b), 0) / predVals.length).toFixed(1)
+                        : '—';
+                    document.getElementById('predictionResult').innerHTML =
+                        `${first} kW（超短期首步） · 均值 ${mean} kW · ${elapsed}ms`;
+                    document.getElementById('predictionResult').className = 'pv-badge pv-badge-ok';
+
+                    // 曲线末端叠加超短期预测 (红虚线)
+                    overlayPrediction(predVals.map(v => parseFloat(v)),
+                        { label: '预测功率 (超短期)', color: '#EF4444' });
+
+                    // ---- 短期预测 (4 小时, 16 步 x 15min), 与超短期并列 ----
+                    try {
+                        const sResp = await fetch(`${API_BASE}/api/predict_short`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({
+                                station_id: parseInt(stationId),
+                                features: featData.X,
+                                metadata: featData.metadata
+                            })
+                        });
+                        const sData = await sResp.json();
+                        if (sData.success) {
+                            const sVals = sData.prediction || [];
+                            const sFirst = sVals.length > 0 ? parseFloat(sVals[0]).toFixed(1) : '—';
+                            const sMean = sVals.length > 0
+                                ? (sVals.reduce((a, b) => a + parseFloat(b), 0) / sVals.length).toFixed(1) : '—';
+                            document.getElementById('shortPredictionResult').innerHTML =
+                                `${sFirst} kW（首步） · 均值 ${sMean} kW · 16步 · ${sData.elapsed_ms}ms`;
+                            document.getElementById('shortPredictionResult').className = 'pv-badge pv-badge-ok';
+                            // 绿色虚线叠加短期 4h 曲线
+                            overlayPrediction(sVals.map(v => parseFloat(v)),
+                                { label: '预测功率 (短期4h)', color: '#10B981' });
+                        } else {
+                            document.getElementById('shortPredictionResult').textContent =
+                                '短期预测失败：' + (sData.error || '');
+                            document.getElementById('shortPredictionResult').className = 'pv-badge pv-badge-warn';
+                        }
+                    } catch (sErr) {
+                        console.error('Short predict error:', sErr);
+                        document.getElementById('shortPredictionResult').textContent = '短期预测请求失败';
+                        document.getElementById('shortPredictionResult').className = 'pv-badge pv-badge-warn';
+                    }
+                    
+                    // Add recommendations/alerts
+                    if (data.recommendations && data.recommendations.length > 0) {
+                        data.recommendations.forEach(rec => {
+                            addAlert('rule_engine', rec.reason, 'info');
+                        });
+                    }
+                    
+                    if (data.alerts && data.alerts.length > 0) {
+                        data.alerts.forEach(alert => {
+                            addAlert('rule_engine', alert.message, alert.severity.toLowerCase());
+                        });
+                    }
+                    
+                    // Refresh prediction history table
+                    updatePredictionTable();
+                    loadAlerts();
+                    
+                    // Refresh status
+                    refreshStatus();
+                } else {
+                    console.error('Prediction failed:', data.error);
+                    addAlert('predict_error', '预测失败：' + data.error, 'danger');
+                }
+            } catch (err) {
+                console.error('Predict error:', err);
+                addAlert('predict_error', '预测请求失败：' + err.message, 'danger');
+            } finally {
+                resetBtn();
+            }
+        }
+
+        function resetBtn() {
+            const btn = document.getElementById('predictBtn');
+            btn.disabled = false;
+            btn.innerHTML = '执行预测';
+        }
+
+        async function refreshStatus() {
+            try {
+                const statusResp = await fetch(`${API_BASE}/status`);
+                const status = await statusResp.json();
+                
+                const msEl = document.getElementById('modelStatus');
+                if (status.model_loaded) {
+                    msEl.textContent = `已加载（${status.model_load_time_ms != null ? status.model_load_time_ms.toFixed(0) + 'ms' : '—'}）`;
+                    msEl.className = 'pv-badge pv-badge-ok';
+                } else {
+                    msEl.textContent = '未加载（首次预测时自动加载）';
+                    msEl.className = 'pv-badge pv-badge-muted';
+                }
+                document.getElementById('respTime').textContent = `${status.response_time_ms.toFixed(1)} ms`;
+                const dbEl = document.getElementById('dbStatus');
+                if (status.database === 'connected') {
+                    dbEl.textContent = '已连接';
+                    dbEl.className = 'pv-badge pv-badge-ok';
+                } else {
+                    dbEl.textContent = '连接异常';
+                    dbEl.className = 'pv-badge pv-badge-warn';
+                }
+            } catch (err) {
+                console.error('Status refresh failed:', err);
+            }
+        }
+
+        function updatePredictionTable() {
+            fetch(`${API_BASE}/api/predictions/recent?limit=20`)
+                .then(resp => resp.json())
+                .then(data => {
+                    const tbody = document.getElementById('predictionTableBody');
+                    // 修复: /api/predictions/recent 返回 {predictions, count}, 无 success 字段
+                    if (data.predictions && data.predictions.length > 0) {
+                        tbody.innerHTML = '';
+                        data.predictions.slice().reverse().forEach((pred, idx) => {
+                            const row = document.createElement('tr');
+                            const isHistory = pred.record_type === 'history';
+                            const powerDisplay = pred.predicted_power != null
+                                ? parseFloat(pred.predicted_power).toFixed(1) : 'N/A';
+                            const actualDisplay = pred.actual_power != null
+                                ? parseFloat(pred.actual_power).toFixed(1) : 'N/A';
+                            const irrDisplay = pred.irradiance_obs != null
+                                ? parseFloat(pred.irradiance_obs).toFixed(1) : 'N/A';
+                            // 偏差: 仅有实际功率时计算, 与规则引擎口径一致 (相对预测值)
+                            let actualCell = actualDisplay;
+                            if (pred.actual_power != null && pred.predicted_power != null
+                                && parseFloat(pred.predicted_power) > 0) {
+                                const dev = (parseFloat(pred.actual_power) - parseFloat(pred.predicted_power))
+                                    / parseFloat(pred.predicted_power) * 100;
+                                const devColor = Math.abs(dev) >= 22.5 ? '#b91c1c'
+                                    : (Math.abs(dev) >= 15 ? '#b45309' : '#15803d');
+                                actualCell = `${actualDisplay}<span style="display:block;font-size:0.72rem;color:${devColor};">偏差 ${dev >= 0 ? '+' : ''}${dev.toFixed(1)}%</span>`;
+                            }
+                            // 口径: 历史 CSV 回填 -> 历史回填; 模型对历史窗口演示预测 -> 模型预测 (不宣称实时)
+                            const badge = isHistory
+                                ? '<span class="badge-pill-xs" style="background:#e5eaf1;color:#4b5c6f;">历史回填</span>'
+                                : '<span class="badge-pill-xs" style="background:#dcfce7;color:#15803d;">模型预测</span>';
+                            row.innerHTML = `
+                                <td>${idx + 1}</td>
+                                <td>${isHistory ? pred.timestamp.substring(0, 16) : fmtLocalTime(pred.timestamp, true)}</td>
+                                <td>${powerDisplay}</td>
+                                <td>${actualCell}</td>
+                                <td>${irrDisplay}</td>
+                                <td>${badge}</td>
+                            `;
+                            tbody.appendChild(row);
+                        });
+                    } else {
+                        tbody.innerHTML = '<tr><td colspan="6" class="text-center">暂无预测记录</td></tr>';
+                    }
+                })
+                .catch(err => console.error('Failed to fetch predictions:', err));
+        }
+
+        // 后端运行期写入的时间戳是 UTC（created_at / timestamp），转本地显示；
+        // 历史回填行的时间来自数据集本身（站址本地时间），不得再偏移。
+        function fmtLocalTime(s, withDate) {
+            if (!s) return '';
+            const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+            if (!m) return s;
+            const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+            if (withDate) {
+                const p = n => String(n).padStart(2, '0');
+                return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+            }
+            return d.toLocaleTimeString('zh-CN', { hour12: false });
+        }
+        function fmtAlertTime(s) { return fmtLocalTime(s, false); }
+
+        async function loadAlerts() {
+            // 从数据库加载持久化告警 (预警列表数据源)
+            try {
+                const resp = await fetch(`${API_BASE}/api/alerts?limit=20`);
+                const data = await resp.json();
+                const panel = document.getElementById('alertsPanel');
+                if (data.alerts && data.alerts.length > 0) {
+                    panel.innerHTML = '';
+                    data.alerts.forEach(a => {
+                        const sev = a.severity.toLowerCase();
+                        const cls = ['critical', 'danger'].includes(sev) ? 'pv-alert-danger' : 'pv-alert-warning';
+                        const sevZh = ['critical', 'danger'].includes(sev) ? '严重' : '警告';
+                        const html = `
+                            <div class="pv-alert-item ${cls}">
+                                <div class="pv-alert-head">
+                                    <span class="pv-alert-sev">[${sevZh}]</span>
+                                    <span class="pv-alert-msg">${a.message}</span>
+                                </div>
+                                <div class="pv-alert-meta">
+                                    <span class="pv-alert-time">${fmtAlertTime(a.created_at)}</span>
+                                    <button onclick="this.closest('.pv-alert-item').remove()" style="border:none;background:none;color:inherit;cursor:pointer;line-height:1;padding:0;">×</button>
+                                </div>
+                            </div>
+                        `;
+                        panel.insertAdjacentHTML('beforeend', html);
+                    });
+                } else {
+                    panel.innerHTML = '<div class="pv-alert-empty">暂无告警信息</div>';
+                }
+            } catch (err) {
+                console.error('Failed to load alerts:', err);
+            }
+        }
+
+        async function loadRules() {
+            // 展示规则引擎当前生效的配置阈值 (可配置约束联调)
+            try {
+                const resp = await fetch(`${API_BASE}/api/rules`);
+                const data = await resp.json();
+                if (data.success && data.rules) {
+                    const th = data.rules.POWER_DEVIATION_THRESHOLD;
+                    document.getElementById('deviationThreshold').textContent =
+                        `${(th * 100).toFixed(0)}%`;
+                    document.getElementById('socRange').textContent =
+                        `[${(data.rules.STORAGE_SOC_LOW * 100).toFixed(0)}%, ${(data.rules.STORAGE_SOC_HIGH * 100).toFixed(0)}%]`;
+                    document.getElementById('faultConfidence').textContent =
+                        `${(data.rules.FAULT_CONFIDENCE * 100).toFixed(0)}%`;
+                }
+            } catch (err) {
+                console.error('Failed to load rules:', err);
+            }
+        }
+
+        function addAlert(type, message, severity) {
+            const panel = document.getElementById('alertsPanel');
+            const sev = severity.toLowerCase();
+            const cls = ['critical', 'danger'].includes(sev) ? 'pv-alert-danger' : (sev === 'success' ? 'pv-alert-success' : (sev === 'warning' ? 'pv-alert-warning' : 'pv-alert-info'));
+            const sevZh = ['critical', 'danger'].includes(sev) ? '严重' : (sev === 'success' ? '提示' : (sev === 'warning' ? '警告' : '信息'));
+            const html = `
+                <div class="pv-alert-item ${cls}">
+                    <div class="pv-alert-head">
+                        <span class="pv-alert-sev">[${sevZh}]</span>
+                        <span class="pv-alert-msg">${message}</span>
+                    </div>
+                    <div class="pv-alert-meta">
+                        <span class="pv-alert-time">${new Date().toLocaleTimeString()}</span>
+                        <button onclick="this.closest('.pv-alert-item').remove()" style="border:none;background:none;color:inherit;cursor:pointer;line-height:1;padding:0;">×</button>
+                    </div>
+                </div>
+            `;
+            panel.insertAdjacentHTML('afterbegin', html);
+        }
+
+        function showLoading(show) {
+            document.getElementById('loadingIndicator').style.display = show ? 'block' : 'none';
+        }
+
+        // Auto-refresh every 5 seconds
+        setInterval(refreshStatus, 5000);
+        
+        // Refresh prediction history every 10 seconds
+        setInterval(updatePredictionTable, 10000);
+    </script>
+</body>
+</html>

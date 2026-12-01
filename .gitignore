@@ -1,0 +1,43 @@
+# ===== 个人信息类文件：永不入库 =====
+# 论文、开题、任务书、申报表、答辩材料等含姓名/学号/学校的文档
+*.docx
+*.doc
+*.pdf
+*.pptx
+*.ppt
+*.xlsx
+*.xls
+
+# ===== 大数据与可再生产物 =====
+data/pv_decision.db
+data/features/*.pkl
+data/backup/
+data/tmp/
+outputs/logs/
+outputs/figures/
+*.log
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ===== 编辑器 =====
+.idea/
+.vscode/
+*.swp
+
+# ===== 系统 =====
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ===== 本地临时 =====
+*.bak
+*.tmp
+_backup/
+_shots/

@@ -1,0 +1,41 @@
+{
+  "station_id": 1,
+  "scaler": {
+    "irradiance_fcst": {
+      "mean": 181.6464176983966,
+      "std": 259.73004522422957
+    },
+    "wind_speed": {
+      "mean": 13.793785469388267,
+      "std": 9.000651709638065
+    },
+    "temperature": {
+      "mean": 17.48452608077938,
+      "std": 7.7247456663361795
+    },
+    "humidity": {
+      "mean": 68.04643799472295,
+      "std": 17.132830165852454
+    },
+    "wind_dir": {
+      "mean": 103.81191891919055,
+      "std": 87.75981286416742
+    },
+    "irradiance_obs": {
+      "mean": 152.03502131114269,
+      "std": 242.1983367656819
+    },
+    "power": {
+      "mean": 173.72339021717067,
+      "std": 263.9197962181754
+    },
+    "_feature_order": [
+      "irradiance_fcst",
+      "wind_speed",
+      "temperature",
+      "humidity",
+      "wind_dir",
+      "irradiance_obs"
+    ]
+  }
+}

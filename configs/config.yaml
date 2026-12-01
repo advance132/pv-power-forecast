@@ -1,0 +1,158 @@
+# 基于 CNN-BiLSTM 的光伏发电决策系统 — 项目配置文件
+# Photovoltaic Power Generation Decision System based on CNN-BiLSTM
+# 数据集口径: MDPI 公开数据集 (CC BY 4.0), 单站 Çanakkale, 2022-08 ~ 2024-08, 15min 分辨率
+
+project:
+  name: "PV-Decision-System"
+  title: "基于CNN-BiLSTM的光伏发电决策系统设计与实现"
+
+# ============================================================
+# 路径配置
+# ============================================================
+paths:
+  data_raw: "data_raw"
+  data_processed: "data/processed"
+  data_features: "data/features"
+  models_checkpoints: "models/checkpoints"
+  models_saved: "models/saved"
+  outputs_figures: "outputs/figures"
+  outputs_logs: "outputs/logs"
+  outputs_results: "outputs/results"
+
+# ============================================================
+# PV Power 功率预测数据配置
+# ============================================================
+pv_power:
+  # 单站训练数据 (MDPI 公开数据集, Çanakkale 单站)
+  stations: [1]
+  train_files:
+    station1: "data_raw/pv_power_mdpi/apw_features.csv"
+  # test 与 train 同源 (单站 CSV), 无需单独 test_files
+  # 新数据单站, 无 all_train / index 文件
+
+  # 时间粒度: 15 分钟
+  time_resolution_min: 15
+  # 主建模场站
+  primary_station: 1
+
+  # 特征列定义 (与 data/features/scaler_meta_station1.json 的 _feature_order 一致:
+  #  irradiance_fcst, wind_speed, temperature, humidity, wind_dir, irradiance_obs, 共 6 项)
+  feature_cols:
+    normalized:   # 已归一化列 (≈[-1, 1])
+      - irradiance_fcst
+      - wind_speed
+      - temperature
+      - humidity
+    raw:           # 未归一化列
+      - wind_dir       # 0~359 度
+      - irradiance_obs # W/m², 实测辐照度
+    target: "power"    # 预测目标
+
+  # 夜间哨兵值处理
+  irradiance_fcst_sentinel: -1.0   # 夜间哨兵值, 替换为 0
+
+  # 数据切分配置
+  split:
+    train_ratio: 0.7
+    val_ratio: 0.15
+    test_ratio: 0.15
+    method: "temporal"  # 按时间顺序切分
+
+  # 滑动窗口配置
+  window:
+    lookback: 96    # 回溯窗口 (96 * 15min = 24h)
+    horizon: 4      # 预测步长 (4 * 15min = 1h, 超短期)
+    horizon_short: 16  # 短期预测 (16 * 15min = 4h)
+
+# ============================================================
+# PV Fault 故障检测数据配置
+# ============================================================
+pv_fault:
+  amb_file: "data_raw/pv_fault/dataset_amb.mat"
+  elec_file: "data_raw/pv_fault/dataset_elec.mat"
+  sampling_rate_hz: 1
+  total_days: 16
+
+  # 故障标签
+  labels:
+    0: "Normal"
+    1: "Short-Circuit"
+    2: "Degradation"
+    3: "Open-Circuit"
+    4: "Shadowing"
+
+  # 物理导出特征 (按 README 建议)
+  derived_features:
+    - "performance_ratio"       # PR = P / (irr × 装机)
+    - "voltage_ratio"            # vdc1 / vdc2
+    - "current_diff"             # |idc1 - idc2|
+    - "current_per_irradiance"   # (idc1 + idc2) / irr
+    - "voltage_diff"             # |vdc1 - vdc2|
+
+  # 防辐照度捷径配置
+  irradiance_threshold: 600   # 仅在 irr >= 600 子集评估分类
+
+# ============================================================
+# CNN-BiLSTM 模型配置
+# ============================================================
+model:
+  name: "CNN-BiLSTM"
+  cnn:
+    out_channels: [64, 128]
+    kernel_size: 3
+    dropout: 0.2
+  bilstm:
+    hidden_size: 128
+    num_layers: 2
+    dropout: 0.3
+  fc:
+    hidden_sizes: [64]   # 与实际 checkpoint 一致: Linear(hidden*2, 64) -> Linear(64, horizon)
+  training:
+    batch_size: 64
+    epochs: 100
+    learning_rate: 0.001
+    weight_decay: 1e-5
+    early_stopping_patience: 15
+    optimizer: "adam"
+    loss: "mse"
+    random_seed: 42
+
+  # 基线模型
+  baselines:
+    - "LSTM"
+    - "BiLSTM"
+    - "CNN-LSTM"
+    - "GRU"
+
+# ============================================================
+# Web 系统配置
+# ============================================================
+web:
+  host: "127.0.0.1"
+  port: 5000
+  debug: true
+  db_uri: "sqlite:///data/pv_decision.db"
+
+# ============================================================
+# 规则引擎配置 (阈值从本文件加载, 可在不改代码的前提下调整)
+# ============================================================
+rule_engine:
+  rules:
+    POWER_DEVIATION_THRESHOLD: 0.15   # 功率偏差超过 15% 触发预警
+    STORAGE_SOC_LOW: 0.2              # SOC < 20% 建议充电
+    STORAGE_SOC_HIGH: 0.8             # SOC > 80% 建议停止充电/放电
+    FAULT_CONFIDENCE: 0.95            # 故障置信度阈值
+    MAX_POWER_RATED: 1.0              # 逆变器额定容量 (pu)
+  alerts:
+    enable_power_deviation_alerts: true
+    enable_storage_scheduling: true
+    enable_anomaly_detection: true
+
+# ============================================================
+# 合规声明
+# ============================================================
+compliance:
+  pv_power_license: "MDPI 公开数据集（CC BY 4.0），Nematzadeh & Esen, Applied Sciences 2025, 15(9):8005, DOI 10.3390/app15148005"
+  pv_power_citation: "Nematzadeh, M.; Esen, H. A Comprehensive Photovoltaic Power Dataset with Meteorological Forecast and Observations for Çanakkale, Turkey. Applied Sciences 2025, 15(9), 8005. https://doi.org/10.3390/app15148005"
+  pv_fault_license: "Apache License 2.0, 保留原论文引用"
+  pv_fault_citation: "Lazzaretti, A.E. et al. Sensors 2020, 20(17), 4688"
